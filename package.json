@@ -1,0 +1,43 @@
+{
+  "name": "@amanyara/gepa-rsi-toolkit",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The GEPA RSI Toolkit: Reflective Prompt Evolution Can Outperform Reinforcement Learning (Agrawal et al., 2025, https://arxiv.org/abs/2507.19457), run the way the paper does — a reflection model reads the Target's Traces and scores on a minibatch and rewrites the instruction, a child that beats its parent on that minibatch joins a pool measured on the frozen Benchmark, parents are drawn from the per-case Pareto front, and the best average is kept. Self-contained: it creates the Target's instruction slot, evaluates its own cells and writes the Evaluation Center's scoreboard.",
+  "keywords": [
+    "penguin-plugin",
+    "penguinharness",
+    "skills"
+  ],
+  "license": "Apache-2.0",
+  "author": {
+    "name": "amanyara",
+    "url": "https://github.com/amanyara"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/amanyara/gepa-rsi-toolkit.git"
+  },
+  "homepage": "https://github.com/amanyara/gepa-rsi-toolkit#readme",
+  "files": [
+    "icon.svg",
+    "skills",
+    "ifaces.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "penguin-gen-ifaces --project tsconfig.json --out ifaces.json",
+    "prepack": "npm run build",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "@prismshadow/penguin-core": "^0.2.19",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.0",
+    "yaml": "^2.6.0"
+  }
+}
