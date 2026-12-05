@@ -10,7 +10,7 @@ The plugin ships one Skill, `gepa-rsi-toolkit`. It follows [gepa-ai/gepa@8f287de
 - a child joins the pool only when its minibatch total is strictly higher, and is then measured on every Pareto case;
 - the best average is kept.
 
-The Skill reports its adaptations at the end of every run. The Rubric stays private, so the feedback is the Rubric score alone and the reflection model reads the Trace and the Workspace by path. Scores are on 0..100. Merge does not run, because with one module it always returns an existing parent. Without a separate Pareto Benchmark, the Pareto set is the feedback set, as `optimize` does with no `valset`.
+The Skill reports its adaptations at the end of every run. The Rubric stays private, so by default the feedback is the score alone and the reflection model reads the Trace and the Workspace by path. Two opt-in parameters use more of a Harbor verifier's output: `feedback_detail: failed_checks` adds the failed checks of the minibatch cells to the reflection prompt, and `search_score: partial_credit` runs the search on the verifier's partial credit while the scoreboard keeps the official score. Checks of a Pareto or test case are never shown to the reflection model. Scores are on 0..100. Merge does not run, because with one module it always returns an existing parent. Without a separate Pareto Benchmark, the Pareto set is the feedback set, as `optimize` does with no `valset`.
 
 ## Install
 
@@ -18,7 +18,7 @@ Requires PenguinHarness 0.2.19 or later. Add the package to a Project's `[plugin
 
 ```toml
 [plugins]
-"@amanyara/gepa-rsi-toolkit" = "0.1.0"
+"@amanyara/gepa-rsi-toolkit" = "0.2.0"
 ```
 
 Then install its Skill on the Agent that runs the experiment (the default Agent, for the Optimize tab), and start from the Optimize tab or ask that Agent to use the `gepa-rsi-toolkit` Skill with a Test Agent and a published Benchmark.
@@ -27,7 +27,7 @@ Then install its Skill on the Agent that runs the experiment (the default Agent,
 
 The plugin has no code entry: `ifaces.json` declares its card and its Skill, and nothing runs inside the server. The Skill, run by an Agent, does the following:
 
-- **Spawns processes.** It runs `python3 skills/gepa-rsi-toolkit/scripts/draw.py <OUT>` for each iteration's parent and minibatch draws. The script is stdlib-only Python 3, reads and writes only `pool.json`, `draw.json` and `draws.jsonl` in the experiment's output directory, and opens no network connection. Each Benchmark cell is run with `penguin run`, or with `harbor run` in Docker for a Harbor case, as `references/evaluation.md` describes.
+- **Spawns processes.** It runs `python3 skills/gepa-rsi-toolkit/scripts/draw.py <OUT>` for each iteration's parent and minibatch draws. The script is stdlib-only Python 3, reads and writes only `pool.json`, `draw.json` and `draws.jsonl` in the experiment's output directory, and opens no network connection. With either opt-in parameter it also runs `python3 skills/gepa-rsi-toolkit/scripts/feedback.py <trial directory>` after a Harbor cell: stdlib-only, it reads that trial's `verifier/reward.json` and `verifier/assertions.json` and writes nothing. Each Benchmark cell is run with `penguin run`, or with `harbor run` in Docker for a Harbor case, as `references/evaluation.md` describes.
 - **Writes inside the Project.** It writes the Test Agent's Agent State (a `skills/gepa-instruction/` slot and one line in `AGENTS.md`), its `snapshots/`, the Pareto Benchmark's `scoreboard.yaml`, and the experiment's records in the running Session's scratchpad. It reads nothing outside the Project and the Benchmark folders.
 - **Uses the network** only through the model calls of the Sessions it starts, and, for a Harbor case, what that case's run instructions fetch.
 
@@ -40,7 +40,7 @@ Node 24.
 ```bash
 npm install
 npm run typecheck   # tsc on src/index.ts
-npm test            # SKILL.md frontmatter check
+npm test            # SKILL.md frontmatter check, scripts/feedback.py on sample verifier output
 npm run build       # penguin-gen-ifaces writes ifaces.json
 npm pack            # runs build through prepack
 ```

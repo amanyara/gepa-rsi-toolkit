@@ -5,7 +5,7 @@ description: >-
   2025) on an agent and a frozen Benchmark: reflect on a minibatch of its Traces and scores to
   rewrite the instruction, keep a child that beats its parent, draw parents from the per-case
   Pareto front, keep the best average.
-version: 2026.12.01.1
+version: 2026.12.05.1
 ---
 
 # GEPA
@@ -23,6 +23,7 @@ This Skill is the experiment's controller and needs `run_subagent`; if that tool
 - `test_benchmark_id` (optional): a held-out published Benchmark, measured only after selection, for the seed and the winner.
 - The seed instruction: the user's declared one, else empty (`references/initialization.md`).
 - The Target's runtime, fixed as `references/evaluation.md` says. The reflection model is this Session's model.
+- `search_score`, `reward` (the default) or `partial_credit`, and `feedback_detail`, `score` (the default) or `failed_checks`: how much of a Harbor verifier's output the search uses ("Verifier feedback"). The defaults keep every verifier detail from the reflection model. Set either only when the user asks for it.
 - The method's parameters, with P the number of Pareto cases and R = `runs`:
 
 | Parameter | Source | Smoke profile (the default) |
@@ -74,11 +75,11 @@ pareto_case_ids: [<case ids>]
 test_benchmark_id: <id or null>
 runs: <runs>
 runtime: { target: { provider, model_id, thinking_level }, reflection: { provider, model_id } }
-parameters: { <every parameter above as used> }
+parameters: { <every parameter above as used, with search_score and feedback_detail> }
 state: { initial_version, instruction_sha256, skill_sha256, reader_sha256 }
 artifact: skills/gepa-instruction/instruction.md in the Target's Agent State
 source: the Target's own executions on minibatches of the feedback cases
-feedback: each execution's Rubric score, its Trace and its Workspace; never a Rubric or a gold answer
+feedback: each execution's score, its Trace and its Workspace; under feedback_detail failed_checks also a minibatch cell's failed verifier checks; never a Rubric file, a gold answer or a check of a Pareto or test case
 updater: reflection calls on this Session's model; this Session alone publishes a State
 frequency: one reflection per iteration, on b executions
 topology: a pool with parent links; parents drawn from the per-case Pareto front
@@ -116,7 +117,7 @@ Follow `references/initialization.md`. It creates the Target when asked, adds th
 
 Two kinds of execution, both through `references/evaluation.md` on the fixed runtime:
 
-- **A Pareto measurement** is a full matrix, each Pareto case × Runs `1..runs`, dispatched and recorded as its controller section says, every request's `benchmark_id` and `benchmark_dir` the Pareto Benchmark's id and PARETO. It is how the seed and every admitted child are scored. A candidate's score on a Pareto case is that case's stored mean, and its average is the stored `score`. Append it to `SCOREBOARD` as soon as it verifies, with a `summary_title` such as `GEPA candidate 3 (parent 1) · 68.33` and the instruction text and hash as its `summary`.
+- **A Pareto measurement** is a full matrix, each Pareto case × Runs `1..runs`, dispatched and recorded as its controller section says, every request's `benchmark_id` and `benchmark_dir` the Pareto Benchmark's id and PARETO. It is how the seed and every admitted child are scored. A candidate's score on a Pareto case is that case's stored mean, and its average is the stored `score` (under `search_score: partial_credit`, the same means over the cells' search scores, see "Verifier feedback"). Append it to `SCOREBOARD` as soon as it verifies, with a `summary_title` such as `GEPA candidate 3 (parent 1) · 68.33` and the instruction text and hash as its `summary`.
 - **A minibatch cell** is one execution of one feedback case: the request of controller step 3 on the current State version, its `benchmark_id` and `benchmark_dir` the feedback Benchmark's id and BENCHMARK, with a fresh `run` label for each execution of the same case (1, 2, … across the experiment), its result handled as controller steps 4 and 5 say. A minibatch's b cells may run in parallel. Minibatch cells never enter a scoreboard: they are the method's own history and stay in OUT.
 
 For either kind:
@@ -127,9 +128,24 @@ For either kind:
 
 Every score is the Benchmark's Rubric applied to the Target's saved output, on `0..100`: never the reflection model's judgement. A prior Pareto measurement is reusable only if its State (version and hashes), cases, runtime and runs all match; a minibatch cell never is.
 
+## Verifier feedback
+
+By default a cell's search score is the worker's `score`, which for a Harbor case is all or nothing, and the reflection model is told that score alone. Two parameters use more of what a Harbor verifier writes into the trial directory. Both read it through `scripts/feedback.py` in this Skill's directory, which needs only Python 3, reads `verifier/reward.json` and `verifier/assertions.json`, and writes nothing:
+
+```bash
+python3 <this Skill's directory>/scripts/feedback.py "<trial directory>" [--score-only]
+```
+
+The trial directory is the one the worker's `session_id` names (`harbor:<trial directory name>`), under the `.jobs/` of the Benchmark the cell ran on; require exactly one match. The script prints one JSON line: `reward`, `partial_credit`, `search_score`, the counts of checks, and `feedback`. Require its `reward` × 100 to equal the worker's `score`, else stop: the two read different trials. Run it yourself, after the worker returns; workers and the evaluation protocol stay as `references/evaluation.md` has them.
+
+- **`search_score: partial_credit`.** Every score the search uses is the script's `search_score`: 100 × the verifier's partial credit, held at 99 while the reward is below 1, so only a solved trial is perfect. It replaces the worker's score in the minibatch totals, the perfect-parent test, admission, and `pool.json`'s per-case `scores` and `average` (a case's score is the mean over its runs), so the parent draw and the selection use it too. The worker's score stays the official one: the scoreboard records it unchanged, `pool.json` keeps it for each member as `official_scores` and `official_average`, and the report gives both.
+- **`feedback_detail: failed_checks`.** A reflection example's `Score:` line is followed by the script's `feedback` for that cell: how many checks passed, then one line per failed check. Only minibatch cells get it. Read every Pareto and test cell with `--score-only`, which prints no check, and never copy a check of a Pareto or test case into a prompt, a record or the report: those sets select and report, and stay unseen by the reflection model.
+
+The two are independent. When the script answers `available: false` for a cell (a Workspace case, or a verifier that writes no reward file), that cell keeps the worker's score and gets no check text; record each such cell. If no feedback case is a Harbor case, neither parameter can apply: say so before the first measurement and ask whether to run with the defaults.
+
 ## Optimize
 
-`scripts/draw.py` in this Skill's directory makes every random choice: one `random.Random(seed)` stream draws each iteration's parent, then its minibatch, in the source's order, and its state survives in `OUT/draw.json` so that a resumed Session continues the stream. It needs only Python 3. Keep `OUT/pool.json` current for it: `seed`, `minibatch_size`, `feedback_case_ids`, `pareto_case_ids` and `members`, one per pool member with its `index`, `version`, `parent`, `instruction_sha256`, `average` and per-case `scores`. Never draw a parent or a minibatch by hand, and never reseed.
+`scripts/draw.py` in this Skill's directory makes every random choice: one `random.Random(seed)` stream draws each iteration's parent, then its minibatch, in the source's order, and its state survives in `OUT/draw.json` so that a resumed Session continues the stream. It needs only Python 3. Keep `OUT/pool.json` current for it: `seed`, `minibatch_size`, `feedback_case_ids`, `pareto_case_ids` and `members`, one per pool member with its `index`, `version`, `parent`, `instruction_sha256`, `average` and per-case `scores` (the search scores; under `search_score: partial_credit` also `official_average` and `official_scores`). Never draw a parent or a minibatch by hand, and never reseed.
 
 **Seed.** Measure candidate 0, the initialized State, on the Pareto set, and write it into `pool.json` as the first member, its parent `null`.
 
@@ -171,10 +187,11 @@ Provide the new instructions within ``` blocks.
 {the absolute paths of the execution's root Trace and of its Workspace}
 
 ## Feedback
-Score: {the cell's score} / 100
+Score: {the cell's search score} / 100
+{under `feedback_detail: failed_checks`, the cell's `feedback` text; otherwise nothing}
 ```
 
-   A Workspace case's root Trace is `TARGET/traces/*/<session_id>_*.jsonl`; a Harbor case's is under its trial directory, `BENCHMARK/.jobs/<job>/<trial>/agent/penguin/traces/`, and it has no Workspace on this machine. Never name or quote a `rubric/`, a gold answer, a trial's `verifier/` output, a task's `tests/` or `solution/`, another case, OUT or the pool's scores. Never write or edit an instruction yourself: the reflection model writes it, and this Session has read the Benchmark's files.
+   A Workspace case's root Trace is `TARGET/traces/*/<session_id>_*.jsonl`; a Harbor case's is under its trial directory, `BENCHMARK/.jobs/<job>/<trial>/agent/penguin/traces/`, and it has no Workspace on this machine. Never name or quote a `rubric/`, a gold answer, a trial's `verifier/` directory or anything from it but that `feedback` text, a task's `tests/` or `solution/`, another case, OUT or the pool's scores. Never write or edit an instruction yourself: the reflection model writes it, and this Session has read the Benchmark's files.
 5. **Parse** the reply as `ProposalAdapter.parse` does. When it holds two ``` fences or more, the instruction is the text between the first and the last, with its first line removed when that line holds no space (a language tag, or nothing), then stripped. Otherwise it is the whole reply stripped, with a leading fence and its tag removed, else a trailing fence. An empty fenced instruction is a valid one. A reply with no text at all is a failed proposal, where the source would take it as an empty instruction: the iteration ends with no child, recorded with its reason, and the report declares it. Never rewrite a proposal to rescue it.
 6. **Child.** On the parent's State, write the instruction to `instruction.md`, move the slot Skill's `version` on (the next `N` of the day, else today's `.1`) and give the State a new `version`. Run the child's b cells on the same minibatch ids.
 7. **Admit** as `acceptance.py`'s `strict_improvement` does: the child joins the pool, with the next index and the parent recorded, only when the sum of its b scores is strictly greater than the parent's. Measure an admitted child on the Pareto set at once and add it to `pool.json`. A rejected child keeps its snapshot and its version, which is never reused; it gets no Pareto measurement and is never a parent.
@@ -185,14 +202,14 @@ If a cell or a matrix cannot be completed under `references/evaluation.md`, it h
 
 ## Freeze and report
 
-Select the pool member with the highest Pareto average; on an exact tie the earliest wins, as `GEPAResult.best_idx` does, so the seed beats a child it ties. Restore the winner's snapshot (see "Restoring a version"), verify that the State `version` is the winner's and that `instruction.md` has its hash, and keep every snapshot and every OUT record. If the seed wins, report no improvement. If the user named `test_benchmark_id`, measure the seed and the winner on it only now (requests on TEST, each evaluation appended to `TEST/scoreboard.yaml`), restoring each snapshot in turn and finishing on the winner; a test score never changes the selection.
+Select the pool member with the highest Pareto average, the pool's `average`; on an exact tie the earliest wins, as `GEPAResult.best_idx` does, so the seed beats a child it ties. Restore the winner's snapshot (see "Restoring a version"), verify that the State `version` is the winner's and that `instruction.md` has its hash, and keep every snapshot and every OUT record. If the seed wins, report no improvement. If the user named `test_benchmark_id`, measure the seed and the winner on it only now (requests on TEST, each evaluation appended to `TEST/scoreboard.yaml`), restoring each snapshot in turn and finishing on the winner; a test score never changes the selection.
 
 Report:
 
 - the seed and the final instruction, each with its hash and version;
-- the seed's and the winner's Pareto averages and per-case scores, every pool member's average with its parent, and the test scores when a test Benchmark ran;
+- the seed's and the winner's Pareto averages and per-case scores, every pool member's average with its parent, and the test scores when a test Benchmark ran; under `search_score: partial_credit`, the official scores (the scoreboard's) and the search scores side by side, and which of the two the winner leads on;
 - the iterations run: admitted, rejected (with both minibatch totals), ended on a perfect parent, and failed proposals; the Target executions spent against B;
 - the sources: the paper, the GitHub repository and the verified revision;
 - the cost of every role as far as it is recorded: the Target runs from the evaluations and the cell results, the reflection and worker Sessions from their Traces' usage; say which parts are unknown;
-- the adaptations: the instruction lives in a Target-owned Skill read before every task rather than in a DSPy predictor's signature; the system is one tool-using agent with one evolvable module; the feedback function returns the Rubric score as its whole text, since the Rubric is private, so the reflection model reads the Target's Trace and Workspace but no failed Rubric items or evaluator messages; the trajectory reaches the reflection model as file paths it reads, not inlined text; scores are on `0..100`, so `perfect_score` is 100; reflection runs in a fresh subagent Session at the provider's sampling defaults; Merge does not run; the Pareto set is the feedback set unless `pareto_benchmark_id` was given; the budget actually used. Do not claim the paper's HotpotQA, IFBench, HoVer, PUPA, AIME or LiveBench numbers;
+- the adaptations: the instruction lives in a Target-owned Skill read before every task rather than in a DSPy predictor's signature; the system is one tool-using agent with one evolvable module; the feedback function returns the score as its whole text by default, since the Rubric is private, so the reflection model reads the Target's Trace and Workspace but no failed Rubric items or evaluator messages; under `feedback_detail: failed_checks` it also returned the failed verifier checks of the minibatch cells, which is closer to the paper's feedback function and means the feedback cases' checks are no longer private to the instruction (no Pareto or test check was shown); under `search_score: partial_credit` the search and the selection ran on the verifier's partial credit, not on the official all-or-nothing score; the trajectory reaches the reflection model as file paths it reads, not inlined text; scores are on `0..100`, so `perfect_score` is 100; reflection runs in a fresh subagent Session at the provider's sampling defaults; Merge does not run; the Pareto set is the feedback set unless `pareto_benchmark_id` was given; the budget actually used. Do not claim the paper's HotpotQA, IFBench, HoVer, PUPA, AIME or LiveBench numbers;
 - where to look: the Evaluation Center plots every Pareto measurement of this run on the Pareto Benchmark under the label `<agent_id> · <model_id> · <thinking_level>`, one point per admitted version. The selection is made on the Pareto set, so its score is not a held-out one; without a test Benchmark, say that no held-out test ran.
