@@ -4,24 +4,31 @@ reflection gets under `search_score: partial_credit` and `feedback_detail: faile
     python3 feedback.py <trial directory> [--score-only]
 
 reads <trial>/verifier/reward.json ({"reward": 0..1, "partial_credit": 0..1}; the second field
-is optional) and, when present, <trial>/verifier/assertions.json ({"assertions": [{"type",
-"passed", "excluded", "params"}, ...]}), and prints one JSON line:
+is optional) and, when present, the verifier's list of checks, in one of two shapes:
+
+- <trial>/verifier/assertions.json: {"assertions": [{"type", "passed", "excluded", "params"}, ...]}
+- <trial>/verifier/grader-report.json: {"points": [{"id", "goal", "weight", "passed"}, ...]},
+  read only when there is no assertions file
+
+and prints one JSON line:
 
     {"available": true, "reward": 0.0, "partial_credit": 0.9, "search_score": 90.0,
      "checks": 10, "passed": 9, "feedback": "<text>"}
 
 - search_score is 100 x partial_credit, or 100 x reward when the verifier wrote no
   partial_credit. A trial whose reward is below 1 is held at 99, so only a solved trial is perfect.
-- checks and passed count the assertions that are not `excluded`; they are null without an
-  assertions file. An excluded assertion is a condition that already held before the agent ran:
-  it earns no credit, and breaking it fails the trial, so a broken one is listed as failed.
+- checks and passed count the assertions that are not `excluded`, or the grader's scoring
+  points; they are null when the verifier wrote neither list. An excluded assertion is a
+  condition that already held before the agent ran: it earns no credit, and breaking it fails the
+  trial, so a broken one is listed as failed.
 - feedback is the text that follows the `Score:` line of a reflection example: the count of
-  checks passed, then one line per failed check. It is empty without an assertions file, and
-  always empty with --score-only, which is how a Pareto or test cell is read: its checks must
-  not reach the reflection model.
+  checks passed, then one line per failed check (an assertion's type and parameters, or a scoring
+  point's id, weight and goal). It is empty when the verifier wrote neither list, and always
+  empty with --score-only, which is how a Pareto or test cell is read: its checks must not reach
+  the reflection model.
 
 Without a readable reward.json the line is {"available": false, "reason": "<why>"} and the exit
-status is 1. Python standard library only; reads those two files and writes nothing.
+status is 1. Python standard library only; reads those files and writes nothing.
 """
 
 import json
@@ -48,6 +55,60 @@ def check_line(item):
     return f"- {held}{item.get('type', 'check')} {params}"
 
 
+def point_line(item):
+    goal = str(item.get("goal", "")).strip() or "(no description)"
+    if len(goal) > MAX_CHECK_CHARS:
+        goal = goal[:MAX_CHECK_CHARS] + "…"
+    weight = item.get("weight")
+    weight = f" (weight {weight:g})" if number(weight) else ""
+    return f"- {item.get('id', 'point')}{weight}: {goal}"
+
+
+def assertion_checks(verifier):
+    """(counted, passed, text) from assertions.json, or None without a usable file."""
+    try:
+        items = load(os.path.join(verifier, "assertions.json"))["assertions"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        return None
+    counted = [item for item in items if not item.get("excluded")]
+    failed = [item for item in items if not item.get("passed")]
+    passed = sum(1 for item in counted if item.get("passed"))
+    if not failed:
+        return len(counted), passed, f"The verifier passed all {len(counted)} checks."
+    lines = [
+        f"The verifier passed {passed} of {len(counted)} checks. "
+        "The task counts as solved only when every check passes.",
+        "Failed checks:",
+    ]
+    lines.extend(check_line(item) for item in failed)
+    return len(counted), passed, "\n".join(lines)
+
+
+def point_checks(verifier):
+    """(counted, passed, text) from grader-report.json's scoring points, or None."""
+    try:
+        items = load(os.path.join(verifier, "grader-report.json"))["points"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(items, list) or not items:
+        return None
+    if not all(isinstance(item, dict) and isinstance(item.get("passed"), bool) for item in items):
+        return None
+    failed = [item for item in items if not item["passed"]]
+    passed = len(items) - len(failed)
+    if not failed:
+        return len(items), passed, f"The grader passed all {len(items)} scoring points."
+    lines = [
+        f"The grader passed {passed} of {len(items)} scoring points. "
+        "Each line below is a point the answer did not meet, with the grader's description of it.",
+        "Failed scoring points:",
+    ]
+    lines.extend(point_line(item) for item in failed)
+    return len(items), passed, "\n".join(lines)
+
+
 def read_trial(trial, score_only=False):
     verifier = os.path.join(trial, "verifier")
     try:
@@ -72,28 +133,12 @@ def read_trial(trial, score_only=False):
         "passed": None,
         "feedback": "",
     }
-    try:
-        items = load(os.path.join(verifier, "assertions.json"))["assertions"]
-    except (OSError, ValueError, KeyError, TypeError):
+    checks = assertion_checks(verifier) or point_checks(verifier)
+    if checks is None:
         return result
-    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
-        return result
-    counted = [item for item in items if not item.get("excluded")]
-    failed = [item for item in items if not item.get("passed")]
-    result["checks"] = len(counted)
-    result["passed"] = sum(1 for item in counted if item.get("passed"))
-    if score_only:
-        return result
-    if not failed:
-        result["feedback"] = f"The verifier passed all {len(counted)} checks."
-    else:
-        lines = [
-            f"The verifier passed {result['passed']} of {len(counted)} checks. "
-            "The task counts as solved only when every check passes.",
-            "Failed checks:",
-        ]
-        lines.extend(check_line(item) for item in failed)
-        result["feedback"] = "\n".join(lines)
+    result["checks"], result["passed"], text = checks
+    if not score_only:
+        result["feedback"] = text
     return result
 
 

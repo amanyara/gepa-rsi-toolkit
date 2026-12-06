@@ -5,7 +5,7 @@ description: >-
   2025) on an agent and a frozen Benchmark: reflect on a minibatch of its Traces and scores to
   rewrite the instruction, keep a child that beats its parent, draw parents from the per-case
   Pareto front, keep the best average.
-version: 2026.12.05.1
+version: 2026.12.06.1
 ---
 
 # GEPA
@@ -130,16 +130,16 @@ Every score is the Benchmark's Rubric applied to the Target's saved output, on `
 
 ## Verifier feedback
 
-By default a cell's search score is the worker's `score`, which for a Harbor case is all or nothing, and the reflection model is told that score alone. Two parameters use more of what a Harbor verifier writes into the trial directory. Both read it through `scripts/feedback.py` in this Skill's directory, which needs only Python 3, reads `verifier/reward.json` and `verifier/assertions.json`, and writes nothing:
+By default a cell's search score is the worker's `score`, which for a Harbor case is all or nothing, and the reflection model is told that score alone. Two parameters use more of what a Harbor verifier writes into the trial directory. Both read it through `scripts/feedback.py` in this Skill's directory, which needs only Python 3, reads `verifier/reward.json` and the verifier's list of checks (`verifier/assertions.json`, or the scoring points of `verifier/grader-report.json`), and writes nothing:
 
 ```bash
 python3 <this Skill's directory>/scripts/feedback.py "<trial directory>" [--score-only]
 ```
 
-The trial directory is the one the worker's `session_id` names (`harbor:<trial directory name>`), under the `.jobs/` of the Benchmark the cell ran on; require exactly one match. The script prints one JSON line: `reward`, `partial_credit`, `search_score`, the counts of checks, and `feedback`. Require its `reward` × 100 to equal the worker's `score`, else stop: the two read different trials. Run it yourself, after the worker returns; workers and the evaluation protocol stay as `references/evaluation.md` has them.
+The trial directory is the one the worker's `session_id` names (`harbor:<trial directory name>`), under the `.jobs/` of the Benchmark the cell ran on; require exactly one match. The script prints one JSON line: `reward`, `partial_credit`, `search_score`, the counts of checks, and `feedback`. Require its `reward` × 100 to equal the worker's `score` to within 0.01 (a worker may round a fractional reward), else stop: the two read different trials. Run it yourself, after the worker returns; workers and the evaluation protocol stay as `references/evaluation.md` has them.
 
 - **`search_score: partial_credit`.** Every score the search uses is the script's `search_score`: 100 × the verifier's partial credit, held at 99 while the reward is below 1, so only a solved trial is perfect. It replaces the worker's score in the minibatch totals, the perfect-parent test, admission, and `pool.json`'s per-case `scores` and `average` (a case's score is the mean over its runs), so the parent draw and the selection use it too. The worker's score stays the official one: the scoreboard records it unchanged, `pool.json` keeps it for each member as `official_scores` and `official_average`, and the report gives both.
-- **`feedback_detail: failed_checks`.** A reflection example's `Score:` line is followed by the script's `feedback` for that cell: how many checks passed, then one line per failed check. Only minibatch cells get it. Read every Pareto and test cell with `--score-only`, which prints no check, and never copy a check of a Pareto or test case into a prompt, a record or the report: those sets select and report, and stay unseen by the reflection model.
+- **`feedback_detail: failed_checks`.** A reflection example's `Score:` line is followed by the script's `feedback` for that cell: how many checks passed, then one line per failed check (for a verifier that writes neither list of checks the text is empty, and the example carries the score alone). Only minibatch cells get it, also when the Pareto set is the feedback set. Read every Pareto and test cell with `--score-only`, which prints no check, and never copy a check of a Pareto or test case into a prompt, a record or the report: those sets select and report, and stay unseen by the reflection model.
 
 The two are independent. When the script answers `available: false` for a cell (a Workspace case, or a verifier that writes no reward file), that cell keeps the worker's score and gets no check text; record each such cell. If no feedback case is a Harbor case, neither parameter can apply: say so before the first measurement and ask whether to run with the defaults.
 

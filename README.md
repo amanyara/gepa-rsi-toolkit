@@ -18,7 +18,7 @@ Requires PenguinHarness 0.2.19 or later. Add the package to a Project's `[plugin
 
 ```toml
 [plugins]
-"@amanyara/gepa-rsi-toolkit" = "0.2.0"
+"@amanyara/gepa-rsi-toolkit" = "0.3.0"
 ```
 
 Then install its Skill on the Agent that runs the experiment (the default Agent, for the Optimize tab), and start from the Optimize tab or ask that Agent to use the `gepa-rsi-toolkit` Skill with a Test Agent and a published Benchmark.
@@ -27,7 +27,7 @@ Then install its Skill on the Agent that runs the experiment (the default Agent,
 
 The plugin has no code entry: `ifaces.json` declares its card and its Skill, and nothing runs inside the server. The Skill, run by an Agent, does the following:
 
-- **Spawns processes.** It runs `python3 skills/gepa-rsi-toolkit/scripts/draw.py <OUT>` for each iteration's parent and minibatch draws. The script is stdlib-only Python 3, reads and writes only `pool.json`, `draw.json` and `draws.jsonl` in the experiment's output directory, and opens no network connection. With either opt-in parameter it also runs `python3 skills/gepa-rsi-toolkit/scripts/feedback.py <trial directory>` after a Harbor cell: stdlib-only, it reads that trial's `verifier/reward.json` and `verifier/assertions.json` and writes nothing. Each Benchmark cell is run with `penguin run`, or with `harbor run` in Docker for a Harbor case, as `references/evaluation.md` describes.
+- **Spawns processes.** It runs `python3 skills/gepa-rsi-toolkit/scripts/draw.py <OUT>` for each iteration's parent and minibatch draws. The script is stdlib-only Python 3, reads and writes only `pool.json`, `draw.json` and `draws.jsonl` in the experiment's output directory, and opens no network connection. With either opt-in parameter it also runs `python3 skills/gepa-rsi-toolkit/scripts/feedback.py <trial directory>` after a Harbor cell: stdlib-only, it reads that trial's `verifier/reward.json` and its list of checks (`verifier/assertions.json` or `verifier/grader-report.json`) and writes nothing. Each Benchmark cell is run with `penguin run`, or with `harbor run` in Docker for a Harbor case, as `references/evaluation.md` describes.
 - **Writes inside the Project.** It writes the Test Agent's Agent State (a `skills/gepa-instruction/` slot and one line in `AGENTS.md`), its `snapshots/`, the Pareto Benchmark's `scoreboard.yaml`, and the experiment's records in the running Session's scratchpad. It reads nothing outside the Project and the Benchmark folders.
 - **Uses the network** only through the model calls of the Sessions it starts, and, for a Harbor case, what that case's run instructions fetch.
 

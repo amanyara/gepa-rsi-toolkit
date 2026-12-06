@@ -82,6 +82,29 @@ test("without partial credit the score is the reward", () => {
   assert.equal(failed.feedback, "");
 });
 
+test("a grader report's failed scoring points are the feedback when there are no assertions", () => {
+  const points = [
+    { id: "SP001", goal: "Both tickets are resolved correctly.", weight: 2, passed: true },
+    { id: "SP002", goal: "Escalation teams are correct.", weight: 3, passed: false },
+  ];
+  const dir = trial({
+    "reward.json": { reward: 0.4 },
+    "grader-report.json": { score: 0.4, points },
+  });
+  const { status, out } = run(dir);
+  assert.equal(status, 0);
+  assert.equal(out.search_score, 40);
+  assert.deepEqual([out.passed, out.checks], [1, 2]);
+  assert.match(out.feedback, /passed 1 of 2 scoring points/);
+  assert.match(out.feedback, /- SP002 \(weight 3\): Escalation teams are correct\./);
+  assert.doesNotMatch(out.feedback, /SP001/);
+  assert.equal(run("--score-only", dir).out.feedback, "");
+  // A report of another shape gives the score alone.
+  const other = run(trial({ "reward.json": { reward: 0.4 }, "grader-report.json": { total: 4 } })).out;
+  assert.equal(other.checks, null);
+  assert.equal(other.feedback, "");
+});
+
 test("a trial without a reward file is unavailable", () => {
   const { status, out } = run(trial({}));
   assert.equal(status, 1);
