@@ -33,6 +33,14 @@ The plugin has no code entry: `ifaces.json` declares its card and its Skill, and
 
 The default budget is a smoke run: the seed's Pareto measurement plus four iterations that admit nothing. A paper-scale budget runs only when the user asks for one and confirms the arithmetic the Skill states.
 
+## End-to-end results
+
+The toolkit ran seven times on a PenguinHarness 0.2.20 deployment: Sec A, Sec B, Sec C four times, and GDPEVO Essential "Service Ticket Resolution". It runs end to end. No run shows an improvement on cases the reflection model did not see: on GDPEVO Essential's held-out test the baseline scored 57.73 ± 1.37 and the GEPA winner 57.92 ± 11.72.
+
+With `feedback_detail: failed_checks` the instruction improved on the feedback cases by writing down their expected outcomes. A score on the feedback set is therefore no evidence of improvement: give a run a separate `pareto_benchmark_id` and a `test_benchmark_id` whenever the Benchmark allows it.
+
+Setup, models, all seven runs and their limits: [docs/e2e/README.md](https://github.com/amanyara/gepa-rsi-toolkit/blob/main/docs/e2e/README.md).
+
 ## Development
 
 Node 24.
